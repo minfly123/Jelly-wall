@@ -15,6 +15,14 @@ android {
         versionName = "1.0"
     }
 
+    // The project currently stores Kotlin files under src/main/Java (capital J).
+    // Register that directory explicitly so Android Gradle compiles the app classes.
+    sourceSets {
+        getByName("main") {
+            java.srcDirs("src/main/Java")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
