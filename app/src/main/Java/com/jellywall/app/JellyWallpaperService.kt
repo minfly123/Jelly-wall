@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -27,6 +28,8 @@ class JellyWallpaperService : WallpaperService() {
         private var jellyBitmap: Bitmap? = null
         private val dstRect = RectF()
         private val drawMatrix = Matrix()
+        private val jellyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private var phase = 0f
         private var targetX = 0f; private var targetY = 0f
         private var currentX = 0f; private var currentY = 0f
         private var velocityX = 0f; private var velocityY = 0f
