@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Jellywall</string>
-    <string name="wallpaper_description">Wallpaper interaktif yang membal mengikuti gerakan HP.</string>
+    <string name="wallpaper_description">Wallpaper interaktif dengan efek jelly yang mengikuti gerakan HP.</string>
     <string name="hint_wallpaper_name">Nama wallpaper</string>
     <string name="btn_add_wallpaper">Tambah Wallpaper</string>
     <string name="btn_pick_photo">Pilih Foto</string>
