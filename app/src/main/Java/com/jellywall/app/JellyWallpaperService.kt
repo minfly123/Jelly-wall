@@ -97,7 +97,7 @@ class JellyWallpaperService : WallpaperService() {
                 else ((now - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0.004f, 0.04f)
             lastSensorTimestamp = now
             // The spring receives physical acceleration impulses, not a permanent position offset.
-            physics.update(-ax, -ay, dt, strength, invertY = true)
+            physics.update(-ax, ay, dt, strength, invertY = true)
             if (physics.isActive() && !handler.hasCallbacks(drawRunnable)) handler.post(drawRunnable)
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
