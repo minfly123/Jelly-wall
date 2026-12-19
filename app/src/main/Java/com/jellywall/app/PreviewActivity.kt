@@ -63,8 +63,8 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         val ax = event.values[0].coerceIn(-18f, 18f)
         val ay = event.values[1].coerceIn(-18f, 18f)
-        velocityX = (velocityX + (-ax * 0.012f)) * damping
-        velocityY = (velocityY + (ay * 0.012f)) * damping
+        velocityX = (velocityX + (-ax * 0.022f)) * 0.90f
+        velocityY = (velocityY + (-ay * 0.022f)) * 0.90f
         positionX = (positionX + velocityX).coerceIn(-1f, 1f)
         positionY = (positionY + velocityY).coerceIn(-1f, 1f)
         if (abs(velocityX) < 0.0008f && abs(velocityY) < 0.0008f &&
