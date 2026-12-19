@@ -11,25 +11,18 @@ android {
         applicationId = "com.jellywall.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
-    // The project currently stores Kotlin files under src/main/Java (capital J).
-    // Register that directory explicitly so Android Gradle compiles the app classes.
     sourceSets {
-        getByName("main") {
-            java.srcDirs("src/main/Java")
-        }
+        getByName("main") { java.srcDirs("src/main/Java") }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
@@ -37,10 +30,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 }
 
 dependencies {
