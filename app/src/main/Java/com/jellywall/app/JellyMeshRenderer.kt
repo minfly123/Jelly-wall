@@ -56,11 +56,11 @@ object JellyMeshRenderer {
                 val directional = (cx * px + cy * py)
                 val shear = (px * cy - py * cx)
                 val edge = sin(ny * Math.PI).toFloat() * 0.45f + 0.55f
-                val bendX = (px * 0.075f + shear * 0.055f + directional * px * 0.025f) * mask * edge
-                val bendY = (py * 0.075f - shear * 0.055f + directional * py * 0.025f) * mask * edge
+                val bendX = (px * 0.22f + shear * 0.16f + directional * px * 0.08f) * mask * edge
+                val bendY = (py * 0.22f - shear * 0.16f + directional * py * 0.08f) * mask * edge
                 // Small inertia ripple only while moving; it vanishes exactly at rest.
                 val ripple = sin((nx * 2.0f + ny * 1.6f) * Math.PI.toFloat() + phase).toFloat()
-                val rippleAmount = motion * power * 0.012f
+                val rippleAmount = motion * power * 0.035f
                 val i = (gy * meshW + gx) * 2
                 verts[i] = offsetX + sx * scale + (bendX + ripple * rippleAmount * px) * cw
                 verts[i + 1] = offsetY + sy * scale + (bendY + ripple * rippleAmount * py) * ch
