@@ -6,7 +6,7 @@ import android.graphics.Paint
 import android.view.View
 import kotlin.math.sin
 
-/** Mesh-based soft-body deformation for a masked foreground layer. */
+/** Motion-driven soft-body mesh. At rest every vertex returns to its original position. */
 object JellyMeshRenderer {
     private const val COLS = 24
     private const val ROWS = 36
@@ -21,21 +21,23 @@ object JellyMeshRenderer {
         val offsetY = (ch - bitmap.height * scale) / 2f
         val meshW = COLS + 1
         val verts = FloatArray(meshW * (ROWS + 1) * 2)
-        val alpha = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(alpha, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val motion = (kotlin.math.abs(driveX) + kotlin.math.abs(driveY)).coerceIn(0f, 1f)
         for (gy in 0..ROWS) {
             for (gx in 0..COLS) {
                 val sx = gx.toFloat() / COLS * (bitmap.width - 1)
                 val sy = gy.toFloat() / ROWS * (bitmap.height - 1)
                 val ix = sx.toInt().coerceIn(0, bitmap.width - 1)
                 val iy = sy.toInt().coerceIn(0, bitmap.height - 1)
-                val weight = ((alpha[iy * bitmap.width + ix] ushr 24) / 255f)
+                val mask = (pixels[iy * bitmap.width + ix] ushr 24) / 255f
                 val nx = gx.toFloat() / COLS
                 val ny = gy.toFloat() / ROWS
+                val edge = sin(ny * Math.PI).toFloat() * 0.35f + 0.65f
                 val wave = sin(ny * Math.PI * 2.0 + phase).toFloat()
-                val ripple = sin((nx * 2.2f + ny * 1.7f) * Math.PI.toFloat() + phase * 1.35f).toFloat()
-                val bendX = (driveX * (0.16f + 0.10f * wave) + ripple * strength * 0.018f) * weight
-                val bendY = (driveY * (0.13f + 0.09f * ripple) + wave * strength * 0.025f) * weight
+                val ripple = sin((nx * 2.2f + ny * 1.7f) * Math.PI + phase).toFloat()
+                val bendX = (driveX * (0.18f + 0.08f * wave) + ripple * motion * 0.018f) * mask * edge * strength
+                val bendY = (driveY * (0.16f + 0.07f * ripple) + wave * motion * 0.022f) * mask * edge * strength
                 val i = (gy * meshW + gx) * 2
                 verts[i] = offsetX + sx * scale + bendX * cw
                 verts[i + 1] = offsetY + sy * scale + bendY * ch
@@ -45,8 +47,7 @@ object JellyMeshRenderer {
     }
 }
 
-class JellyPreviewView(context: android.content.Context, attrs: android.util.AttributeSet? = null) :
-    View(context, attrs) {
+class JellyPreviewView(context: android.content.Context, attrs: android.util.AttributeSet? = null) : View(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var backgroundBitmap: Bitmap? = null
     private var foregroundBitmap: Bitmap? = null
@@ -64,7 +65,7 @@ class JellyPreviewView(context: android.content.Context, attrs: android.util.Att
         driveX = x.coerceIn(-1f, 1f)
         driveY = y.coerceIn(-1f, 1f)
         strength = amount.coerceIn(0f, 1f)
-        phase += 0.22f
+        phase = kotlin.math.atan2(driveY, driveX)
         invalidate()
     }
     override fun onDraw(canvas: Canvas) {
