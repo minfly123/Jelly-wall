@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="jelly_primary">#7C3AED</color>
+    <color name="jelly_accent">#EC4899</color>
+    <color name="jelly_bg">#0F172A</color>
+    <color name="jelly_surface">#1E293B</color>
+    <color name="jelly_text">#F8FAFC</color>
+    <color name="jelly_text_muted">#94A3B8</color>
+</resources>
