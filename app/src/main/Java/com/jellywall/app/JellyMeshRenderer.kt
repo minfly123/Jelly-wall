@@ -4,43 +4,66 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.View
+import java.util.WeakHashMap
+import kotlin.math.abs
 import kotlin.math.sin
 
-/** Motion-driven soft-body mesh. At rest every vertex returns to its original position. */
+/** Motion-driven soft-body deformation. No autonomous wave at rest. */
 object JellyMeshRenderer {
-    private const val COLS = 24
-    private const val ROWS = 36
+    private const val COLS = 32
+    private const val ROWS = 48
+    private val alphaCache = WeakHashMap<Bitmap, FloatArray>()
+
+    @Synchronized
+    private fun alphaFor(bitmap: Bitmap): FloatArray {
+        return alphaCache[bitmap] ?: run {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            FloatArray(pixels.size) { (pixels[it] ushr 24) / 255f }.also { alphaCache[bitmap] = it }
+        }
+    }
 
     fun draw(canvas: Canvas, bitmap: Bitmap, driveX: Float, driveY: Float,
              phase: Float, strength: Float, paint: Paint = Paint(Paint.ANTI_ALIAS_FLAG)) {
         val cw = canvas.width.toFloat()
         val ch = canvas.height.toFloat()
         if (cw <= 0f || ch <= 0f || bitmap.isRecycled) return
+        val power = strength.coerceIn(0f, 1f)
+        val dxMotion = driveX.coerceIn(-1f, 1f)
+        val dyMotion = driveY.coerceIn(-1f, 1f)
+        val motion = (abs(dxMotion) + abs(dyMotion)).coerceIn(0f, 1f)
         val scale = maxOf(cw / bitmap.width, ch / bitmap.height)
         val offsetX = (cw - bitmap.width * scale) / 2f
         val offsetY = (ch - bitmap.height * scale) / 2f
         val meshW = COLS + 1
         val verts = FloatArray(meshW * (ROWS + 1) * 2)
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val motion = (kotlin.math.abs(driveX) + kotlin.math.abs(driveY)).coerceIn(0f, 1f)
+        val alpha = alphaFor(bitmap)
+        val px = dxMotion * power
+        val py = dyMotion * power
+        // Motion direction bends the body; the opposite edge lags behind,
+        // creating a soft volume impression while its silhouette remains attached.
         for (gy in 0..ROWS) {
             for (gx in 0..COLS) {
                 val sx = gx.toFloat() / COLS * (bitmap.width - 1)
                 val sy = gy.toFloat() / ROWS * (bitmap.height - 1)
                 val ix = sx.toInt().coerceIn(0, bitmap.width - 1)
                 val iy = sy.toInt().coerceIn(0, bitmap.height - 1)
-                val mask = (pixels[iy * bitmap.width + ix] ushr 24) / 255f
+                val mask = alpha[iy * bitmap.width + ix]
                 val nx = gx.toFloat() / COLS
                 val ny = gy.toFloat() / ROWS
-                val edge = sin(ny * Math.PI).toFloat() * 0.35f + 0.65f
-                val wave = sin(ny * Math.PI * 2.0 + phase).toFloat()
-                val ripple = sin((nx * 2.2f + ny * 1.7f) * Math.PI + phase).toFloat()
-                val bendX = (driveX * (0.18f + 0.08f * wave) + ripple * motion * 0.018f) * mask * edge * strength
-                val bendY = (driveY * (0.16f + 0.07f * ripple) + wave * motion * 0.022f) * mask * edge * strength
+                val cx = nx - 0.5f
+                val cy = ny - 0.5f
+                val directional = (cx * px + cy * py)
+                val shear = (px * cy - py * cx)
+                val edge = sin(ny * Math.PI).toFloat() * 0.45f + 0.55f
+                val bendX = (px * 0.075f + shear * 0.055f + directional * px * 0.025f) * mask * edge
+                val bendY = (py * 0.075f - shear * 0.055f + directional * py * 0.025f) * mask * edge
+                // Small inertia ripple only while moving; it vanishes exactly at rest.
+                val ripple = sin((nx * 2.0f + ny * 1.6f) * Math.PI.toFloat() + phase).toFloat()
+                val rippleAmount = motion * power * 0.012f
                 val i = (gy * meshW + gx) * 2
-                verts[i] = offsetX + sx * scale + bendX * cw
-                verts[i + 1] = offsetY + sy * scale + bendY * ch
+                verts[i] = offsetX + sx * scale + (bendX + ripple * rippleAmount * px) * cw
+                verts[i + 1] = offsetY + sy * scale + (bendY + ripple * rippleAmount * py) * ch
             }
         }
         canvas.drawBitmapMesh(bitmap, COLS, ROWS, verts, 0, null, 0, paint)
