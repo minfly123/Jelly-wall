@@ -37,7 +37,7 @@ class JellyWallpaperService : WallpaperService() {
         private var phase = 0f
         private var damping = 0.8f
         private var strength = 0.55f
-        private var impulseScale = 0.012f
+        private var impulseScale = 0.022f
         private var usingLinearAcceleration = false
         private val gravity = FloatArray(3)
         private var lastSensorTimestamp = 0L
@@ -99,12 +99,12 @@ class JellyWallpaperService : WallpaperService() {
             lastSensorTimestamp = now
             val gain = impulseScale * (dt / 0.016f)
             val inputX = (-ax).coerceIn(-18f, 18f)
-            val inputY = ay.coerceIn(-18f, 18f)
+            val inputY = (-ay).coerceIn(-18f, 18f) // Android sensor Y is opposite to Canvas Y
             // Dead-zone sensor noise so a stationary phone stays perfectly still.
             val cleanX = if (kotlin.math.abs(inputX) < 0.16f) 0f else inputX
             val cleanY = if (kotlin.math.abs(inputY) < 0.16f) 0f else inputY
-            velocityX = (velocityX + cleanX * gain) * damping
-            velocityY = (velocityY + cleanY * gain) * damping
+            velocityX += cleanX * gain
+            velocityY += cleanY * gain
             if (kotlin.math.abs(velocityX) > 0.0008f || kotlin.math.abs(velocityY) > 0.0008f) {
                 if (!handler.hasCallbacks(drawRunnable)) handler.post(drawRunnable)
             }
@@ -127,8 +127,8 @@ class JellyWallpaperService : WallpaperService() {
                 if (canvas != null) {
                     currentX = (currentX + velocityX).coerceIn(-1f, 1f)
                     currentY = (currentY + velocityY).coerceIn(-1f, 1f)
-                    velocityX *= damping
-                    velocityY *= damping
+                    velocityX *= 0.90f
+                    velocityY *= 0.90f
                     baseBitmap?.let { drawCenterCrop(canvas, it) }
                     jellyBitmap?.let {
                         phase = kotlin.math.atan2(currentY, currentX)
