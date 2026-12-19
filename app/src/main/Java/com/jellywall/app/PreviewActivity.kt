@@ -21,6 +21,8 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
     private val orientationTracker = JellyOrientationTracker()
     private var strength = 0.55f
     private var lastSensorTimestamp = 0L
+    private var previousX = 0f
+    private var previousY = 0f
     private var phase = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,6 +69,9 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
         physics.reset()
         orientationTracker.reset()
         lastSensorTimestamp = 0L
+        previousX = 0f
+        previousY = 0f
+        phase = 0f
         motionSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
@@ -89,8 +94,13 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
         lastSensorTimestamp = event.timestamp
 
         physics.updateTarget(targetX, targetY, dt, strength)
-        phase += (kotlin.math.abs(physics.x) + kotlin.math.abs(physics.y)) * 0.025f
-        jellyPreview.setMotion(physics.x, physics.y, 1f, phase)
+        val changed = kotlin.math.abs(physics.x - previousX) + kotlin.math.abs(physics.y - previousY)
+        if (changed > 0.0001f || physics.isActive()) {
+            phase += changed * 2.0f
+            jellyPreview.setMotion(physics.x, physics.y, 1f, phase)
+        }
+        previousX = physics.x
+        previousY = physics.y
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
