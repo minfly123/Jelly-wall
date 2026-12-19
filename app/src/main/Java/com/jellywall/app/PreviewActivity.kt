@@ -12,18 +12,17 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import kotlin.math.abs
 
 class PreviewActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var motionSensor: Sensor? = null
     private lateinit var jellyPreview: JellyPreviewView
-    private var velocityX = 0f
-    private var velocityY = 0f
-    private var positionX = 0f
-    private var positionY = 0f
-    private var damping = 0.82f
+    private val physics = JellyMotionPhysics()
     private var strength = 0.55f
+    private var lastSensorTimestamp = 0L
+    private var usingLinearAcceleration = false
+    private val gravity = FloatArray(3)
+    private var phase = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,12 +38,13 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
             finish()
             return
         }
-        damping = 0.76f + (JellyStore.getViscosity(this, id) / 100f) * 0.20f
-        strength = (JellyStore.getIntensity(this, id) / 100f).coerceIn(0.15f, 1f)
+        // Same saved project intensity as the live wallpaper renderer.
+        strength = (JellyStore.getIntensity(this, id) / 100f).coerceIn(0f, 1f)
         jellyPreview.setBitmaps(JellyStore.createCleanBackground(photo, mask), JellyStore.createJellyLayer(photo, mask))
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         motionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        usingLinearAcceleration = motionSensor?.type == Sensor.TYPE_LINEAR_ACCELERATION
         findViewById<Button>(R.id.btnApplyWallpaper).setOnClickListener {
             startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
                 putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
@@ -52,26 +52,42 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
             })
         }
     }
+
     override fun onResume() {
         super.onResume()
+        physics.reset()
+        lastSensorTimestamp = 0L
         motionSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
     }
+
     override fun onPause() {
         super.onPause()
         if (::sensorManager.isInitialized) sensorManager.unregisterListener(this)
+        physics.reset()
+        jellyPreview.setMotion(0f, 0f, strength)
     }
+
     override fun onSensorChanged(event: SensorEvent) {
-        val ax = event.values[0].coerceIn(-18f, 18f)
-        val ay = event.values[1].coerceIn(-18f, 18f)
-        velocityX = (velocityX + (-ax * 0.022f)) * 0.90f
-        velocityY = (velocityY + (-ay * 0.022f)) * 0.90f
-        positionX = (positionX + velocityX).coerceIn(-1f, 1f)
-        positionY = (positionY + velocityY).coerceIn(-1f, 1f)
-        if (abs(velocityX) < 0.0008f && abs(velocityY) < 0.0008f &&
-            abs(positionX) < 0.0015f && abs(positionY) < 0.0015f) {
-            velocityX = 0f; velocityY = 0f; positionX = 0f; positionY = 0f
+        if (motionSensor == null) return
+        val ax: Float
+        val ay: Float
+        if (usingLinearAcceleration) {
+            ax = event.values[0]
+            ay = event.values[1]
+        } else {
+            val alpha = 0.86f
+            for (i in 0..2) gravity[i] = alpha * gravity[i] + (1f - alpha) * event.values[i]
+            ax = event.values[0] - gravity[0]
+            ay = event.values[1] - gravity[1]
         }
-        jellyPreview.setMotion(positionX, positionY, strength)
+        val dt = if (lastSensorTimestamp == 0L) 0.016f
+            else ((event.timestamp - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0.004f, 0.04f)
+        lastSensorTimestamp = event.timestamp
+        // Keep the same physical impulse and screen-axis mapping as the wallpaper service.
+        physics.update(-ax, ay, dt, strength, invertY = true)
+        phase += (kotlin.math.abs(physics.x) + kotlin.math.abs(physics.y)) * 0.35f
+        jellyPreview.setMotion(physics.x, physics.y, 1f, phase)
     }
+
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 }
