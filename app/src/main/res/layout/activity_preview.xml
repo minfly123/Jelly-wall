@@ -3,29 +3,25 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/jelly_bg">
-
     <ImageView
         android:id="@+id/imgPreviewBase"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@string/app_name"
-        android:scaleType="centerCrop" />
-
+        android:scaleType="fitXY" />
     <ImageView
         android:id="@+id/imgPreviewJelly"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:contentDescription="@string/app_name"
-        android:scaleType="centerCrop" />
-
+        android:scaleType="fitXY" />
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:background="#800F172A"
+        android:background="#CC0F172A"
         android:orientation="vertical"
         android:padding="16dp">
-
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -33,7 +29,6 @@
             android:text="Goyangkan HP untuk melihat efek jelly!"
             android:textColor="@color/jelly_text"
             android:textSize="14sp" />
-
         <Button
             android:id="@+id/btnApplyWallpaper"
             android:layout_width="match_parent"
@@ -43,5 +38,4 @@
             android:text="@string/btn_apply"
             android:textColor="@color/jelly_text" />
     </LinearLayout>
-
 </FrameLayout>
