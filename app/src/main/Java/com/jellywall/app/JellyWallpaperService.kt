@@ -94,10 +94,15 @@ class JellyWallpaperService : WallpaperService() {
                     currentX += velocityX; currentY += velocityY
                     baseBitmap?.let { drawCenterCrop(canvas, it) }
                     jellyBitmap?.let {
-                        canvas.save()
-                        canvas.translate(currentX, currentY)
-                        drawCenterCrop(canvas, it)
-                        canvas.restore()
+                        phase += 0.16f + (kotlin.math.abs(velocityX) + kotlin.math.abs(velocityY)) * 0.25f
+                        JellyMeshRenderer.draw(
+                            canvas, it,
+                            (currentX / maxShift).coerceIn(-1f, 1f),
+                            (currentY / maxShift).coerceIn(-1f, 1f),
+                            phase,
+                            (JellyStore.getIntensity(applicationContext) / 100f).coerceIn(0.15f, 1f),
+                            jellyPaint
+                        )
                     }
                 }
             } finally {
