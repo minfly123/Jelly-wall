@@ -89,25 +89,60 @@ object JellyStore {
         return result
     }
 
-    // Blur only the selected pixels in the background so the original object is not drawn twice.
+    // Fill the selected foreground hole from surrounding pixels before moving the cutout.
+    // This prevents the original object from remaining visible as a second, stationary copy.
     fun createCleanBackground(photo: Bitmap, mask: Bitmap): Bitmap {
-        val scaledMask = if (mask.width == photo.width && mask.height == photo.height) mask
-            else Bitmap.createScaledBitmap(mask, photo.width, photo.height, true)
-        val smallW = (photo.width / 18).coerceAtLeast(1)
-        val smallH = (photo.height / 18).coerceAtLeast(1)
-        val tiny = Bitmap.createScaledBitmap(photo, smallW, smallH, true)
-        val blurred = Bitmap.createScaledBitmap(tiny, photo.width, photo.height, true)
-        val maskedBlur = Bitmap.createBitmap(photo.width, photo.height, Bitmap.Config.ARGB_8888)
-        val c = Canvas(maskedBlur)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        c.drawBitmap(blurred, 0f, 0f, p)
-        p.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
-        c.drawBitmap(scaledMask, 0f, 0f, p)
-        p.xfermode = null
-        val output = photo.copy(Bitmap.Config.ARGB_8888, true)
-        Canvas(output).drawBitmap(maskedBlur, 0f, 0f, null)
-        if (tiny !== photo && !tiny.isRecycled) tiny.recycle()
-        if (blurred !== tiny && !blurred.isRecycled) blurred.recycle()
-        return output
+        val w = photo.width
+        val h = photo.height
+        val scaledMask = if (mask.width == w && mask.height == h) mask
+            else Bitmap.createScaledBitmap(mask, w, h, true)
+        val pixels = IntArray(w * h)
+        val maskPixels = IntArray(w * h)
+        photo.getPixels(pixels, 0, w, 0, 0, w, h)
+        scaledMask.getPixels(maskPixels, 0, w, 0, 0, w, h)
+        val selected = BooleanArray(w * h) { (maskPixels[it] ushr 24) > 24 }
+        val filled = BooleanArray(w * h) { !selected[it] }
+        val queue = java.util.ArrayDeque<Int>()
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val i = y * w + x
+                if (!selected[i]) continue
+                if ((x > 0 && filled[i - 1]) || (x < w - 1 && filled[i + 1]) ||
+                    (y > 0 && filled[i - w]) || (y < h - 1 && filled[i + w])) {
+                    queue.add(i)
+                }
+            }
+        }
+        while (queue.isNotEmpty()) {
+            val i = queue.removeFirst()
+            if (filled[i]) continue
+            val x = i % w
+            val y = i / w
+            var a = 0; var r = 0; var g = 0; var b = 0; var count = 0
+            fun addNeighbor(n: Int) {
+                if (filled[n]) {
+                    val c = pixels[n]
+                    a += (c ushr 24) and 255
+                    r += (c shr 16) and 255
+                    g += (c shr 8) and 255
+                    b += c and 255
+                    count++
+                }
+            }
+            if (x > 0) addNeighbor(i - 1)
+            if (x < w - 1) addNeighbor(i + 1)
+            if (y > 0) addNeighbor(i - w)
+            if (y < h - 1) addNeighbor(i + w)
+            if (count == 0) continue
+            pixels[i] = android.graphics.Color.argb(a / count, r / count, g / count, b / count)
+            filled[i] = true
+            if (x > 0 && selected[i - 1] && !filled[i - 1]) queue.add(i - 1)
+            if (x < w - 1 && selected[i + 1] && !filled[i + 1]) queue.add(i + 1)
+            if (y > 0 && selected[i - w] && !filled[i - w]) queue.add(i - w)
+            if (y < h - 1 && selected[i + w] && !filled[i + w]) queue.add(i + w)
+        }
+        return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+            it.setPixels(pixels, 0, w, 0, 0, w, h)
+        }
     }
 }
