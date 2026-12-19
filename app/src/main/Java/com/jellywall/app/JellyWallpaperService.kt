@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.RectF
+import android.graphics.Matrix
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -25,6 +26,7 @@ class JellyWallpaperService : WallpaperService() {
         private var baseBitmap: Bitmap? = null
         private var jellyBitmap: Bitmap? = null
         private val dstRect = RectF()
+        private val drawMatrix = Matrix()
         private var targetX = 0f; private var targetY = 0f
         private var currentX = 0f; private var currentY = 0f
         private var velocityX = 0f; private var velocityY = 0f
@@ -69,6 +71,16 @@ class JellyWallpaperService : WallpaperService() {
             }
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        private fun drawCenterCrop(canvas: Canvas, bitmap: Bitmap) {
+            val scale = maxOf(canvas.width.toFloat() / bitmap.width, canvas.height.toFloat() / bitmap.height)
+            val dx = (canvas.width - bitmap.width * scale) / 2f
+            val dy = (canvas.height - bitmap.height * scale) / 2f
+            drawMatrix.reset()
+            drawMatrix.setScale(scale, scale)
+            drawMatrix.postTranslate(dx, dy)
+            canvas.drawBitmap(bitmap, drawMatrix, null)
+        }
+
         private fun drawFrame() {
             var canvas: Canvas? = null
             try {
@@ -77,12 +89,11 @@ class JellyWallpaperService : WallpaperService() {
                     velocityX = (velocityX + (targetX - currentX) * stiffness) * damping
                     velocityY = (velocityY + (targetY - currentY) * stiffness) * damping
                     currentX += velocityX; currentY += velocityY
-                    dstRect.set(0f, 0f, canvas.width.toFloat(), canvas.height.toFloat())
-                    baseBitmap?.let { canvas.drawBitmap(it, null, dstRect, null) }
+                    baseBitmap?.let { drawCenterCrop(canvas, it) }
                     jellyBitmap?.let {
                         canvas.save()
                         canvas.translate(currentX, currentY)
-                        canvas.drawBitmap(it, null, dstRect, null)
+                        drawCenterCrop(canvas, it)
                         canvas.restore()
                     }
                 }
