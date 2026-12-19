@@ -38,12 +38,16 @@ class JellyWallpaperService : WallpaperService() {
         private var damping = 0.8f
         private var strength = 0.55f
         private var impulseScale = 0.012f
+        private var usingLinearAcceleration = false
+        private val gravity = FloatArray(3)
+        private var lastSensorTimestamp = 0L
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
             sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
             motionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
                 ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+            usingLinearAcceleration = motionSensor?.type == Sensor.TYPE_LINEAR_ACCELERATION
             loadWallpaperData()
         }
         private fun loadWallpaperData() {
@@ -60,6 +64,7 @@ class JellyWallpaperService : WallpaperService() {
             if (visible) {
                 loadWallpaperData()
                 motionSensor?.let { sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) }
+                // Draw the current wallpaper immediately when Android makes it visible again.
                 drawFrame()
             } else {
                 sensorManager.unregisterListener(this)
@@ -71,14 +76,37 @@ class JellyWallpaperService : WallpaperService() {
             visible = false
             sensorManager.unregisterListener(this)
             handler.removeCallbacks(drawRunnable)
+            lastSensorTimestamp = 0L
         }
         override fun onSensorChanged(event: SensorEvent) {
-            val ax = event.values[0].coerceIn(-18f, 18f)
-            val ay = event.values[1].coerceIn(-18f, 18f)
-            velocityX = (velocityX + (-ax * impulseScale)) * damping
-            velocityY = (velocityY + (ay * impulseScale)) * damping
-            if (visible && !handler.hasCallbacks(drawRunnable)) {
-                handler.post(drawRunnable)
+            if (!visible) return
+            val ax: Float
+            val ay: Float
+            if (usingLinearAcceleration) {
+                ax = event.values[0]
+                ay = event.values[1]
+            } else {
+                // Fallback for devices without a linear-acceleration sensor:
+                // remove gravity with a low-pass filter to prevent idle drift.
+                val alpha = 0.86f
+                for (i in 0..2) gravity[i] = alpha * gravity[i] + (1f - alpha) * event.values[i]
+                ax = event.values[0] - gravity[0]
+                ay = event.values[1] - gravity[1]
+            }
+            val now = event.timestamp
+            val dt = if (lastSensorTimestamp == 0L) 0.016f
+                else ((now - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+            lastSensorTimestamp = now
+            val gain = impulseScale * (dt / 0.016f)
+            val inputX = (-ax).coerceIn(-18f, 18f)
+            val inputY = ay.coerceIn(-18f, 18f)
+            // Dead-zone sensor noise so a stationary phone stays perfectly still.
+            val cleanX = if (kotlin.math.abs(inputX) < 0.16f) 0f else inputX
+            val cleanY = if (kotlin.math.abs(inputY) < 0.16f) 0f else inputY
+            velocityX = (velocityX + cleanX * gain) * damping
+            velocityY = (velocityY + cleanY * gain) * damping
+            if (kotlin.math.abs(velocityX) > 0.0008f || kotlin.math.abs(velocityY) > 0.0008f) {
+                if (!handler.hasCallbacks(drawRunnable)) handler.post(drawRunnable)
             }
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
