@@ -90,7 +90,9 @@ class JellyWallpaperService : WallpaperService() {
                 else ((now - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0.008f, 0.05f)
             lastSensorTimestamp = now
             physics.updateTarget(targetX, targetY, dt, strength)
-            if (!handler.hasCallbacks(drawRunnable)) handler.post(drawRunnable)
+            if (physics.isActive() && !handler.hasCallbacks(drawRunnable)) {
+                handler.post(drawRunnable)
+            }
         }
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
