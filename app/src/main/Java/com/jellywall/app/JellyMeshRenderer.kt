@@ -3,26 +3,35 @@ package com.jellywall.app
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.view.View
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.sin
 
-/** Foreground-only elastic mesh. At rest the source pixels map exactly to their original positions. */
+/** Depth-aware elastic mesh for the separated foreground layer. */
 object JellyMeshRenderer {
-    private const val COLS = 40
-    private const val ROWS = 60
+    private const val COLS = 48
+    private const val ROWS = 72
     private val alphaCache = WeakHashMap<Bitmap, FloatArray>()
 
     @Synchronized private fun alphaFor(bitmap: Bitmap): FloatArray =
         alphaCache[bitmap] ?: run {
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            FloatArray(pixels.size) { (pixels[it] ushr 24) / 255f }.also { alphaCache[bitmap] = it }
+            FloatArray(pixels.size) { (pixels[it] ushr 24) / 255f }
+                .also { alphaCache[bitmap] = it }
         }
 
-    fun draw(canvas: Canvas, bitmap: Bitmap, driveX: Float, driveY: Float,
-             phase: Float, strength: Float, paint: Paint = Paint(Paint.ANTI_ALIAS_FLAG)) {
+    fun draw(
+        canvas: Canvas,
+        bitmap: Bitmap,
+        driveX: Float,
+        driveY: Float,
+        phase: Float,
+        strength: Float,
+        paint: Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    ) {
         if (canvas.width <= 0 || canvas.height <= 0 || bitmap.isRecycled) return
         val w = canvas.width.toFloat()
         val h = canvas.height.toFloat()
@@ -47,20 +56,32 @@ object JellyMeshRenderer {
                 val mask = alpha[iy * bitmap.width + ix]
                 val cx = nx - 0.5f
                 val cy = ny - 0.5f
-                // Shear and compression vary over the silhouette: this avoids translating
-                // the cutout as one rigid sticker and creates a soft-body lag impression.
+
+                // The middle of the cutout follows the phone; its edges lag
+                // and stretch more, creating a soft-body rather than a rigid
+                // sticker translation.
+                val centerFollow = 0.075f
                 val shear = px * cy - py * cx
                 val stretch = px * cx + py * cy
-                val edge = (sin(ny * Math.PI).toFloat() * 0.35f + 0.65f)
-                val ripple = sin((nx * 2.1f + ny * 1.7f) * Math.PI.toFloat() + phase)
-                val ripplePower = movement * 0.12f
-                val deformX = (px * 0.11f + shear * 0.52f + stretch * px * 0.28f +
-                    ripple * ripplePower * px) * mask * edge
-                val deformY = (py * 0.11f - shear * 0.52f + stretch * py * 0.28f +
-                    ripple * ripplePower * py) * mask * edge
+                val edgeFalloff = (sin(ny * Math.PI).toFloat() * 0.28f + 0.72f)
+                val wave = sin((nx * 2.35f + ny * 1.85f) * Math.PI.toFloat() + phase)
+                val wavePower = movement * 0.20f
+                val deformX = (
+                    px * centerFollow +
+                    shear * 0.72f +
+                    stretch * px * 0.34f +
+                    wave * wavePower * px * 0.42f
+                ) * mask * edgeFalloff
+                val deformY = (
+                    py * centerFollow -
+                    shear * 0.72f +
+                    stretch * py * 0.34f +
+                    wave * wavePower * py * 0.42f
+                ) * mask * edgeFalloff
+
                 val i = (gy * stride + gx) * 2
-                vertices[i] = left + sx * scale + deformX * w
-                vertices[i + 1] = top + sy * scale + deformY * h
+                vertices[i] = left + sx * scale + px * w * 0.075f + deformX * w
+                vertices[i + 1] = top + sy * scale + py * h * 0.075f + deformY * h
             }
         }
         canvas.drawBitmapMesh(bitmap, COLS, ROWS, vertices, 0, null, 0, paint)
@@ -81,6 +102,7 @@ class JellyPreviewView(context: android.content.Context, attrs: android.util.Att
         foregroundBitmap = foreground
         invalidate()
     }
+
     fun setMotion(x: Float, y: Float, amount: Float, phaseValue: Float = 0f) {
         driveX = x
         driveY = y
@@ -88,16 +110,25 @@ class JellyPreviewView(context: android.content.Context, attrs: android.util.Att
         phase = phaseValue
         invalidate()
     }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         canvas.drawColor(android.graphics.Color.BLACK)
         backgroundBitmap?.let {
-            val scale = maxOf(width.toFloat() / it.width, height.toFloat() / it.height)
+            val scale = maxOf(width.toFloat() / it.width, height.toFloat() / it.height) * 1.045f
             val dw = it.width * scale
             val dh = it.height * scale
-            canvas.drawBitmap(it, null, android.graphics.RectF((width-dw)/2f, (height-dh)/2f,
-                (width+dw)/2f, (height+dh)/2f), paint)
+            val offsetX = -driveX * width * 0.018f
+            val offsetY = -driveY * height * 0.018f
+            canvas.drawBitmap(it, null, RectF(
+                (width - dw) / 2f + offsetX,
+                (height - dh) / 2f + offsetY,
+                (width + dw) / 2f + offsetX,
+                (height + dh) / 2f + offsetY
+            ), paint)
         }
-        foregroundBitmap?.let { JellyMeshRenderer.draw(canvas, it, driveX, driveY, phase, strength, paint) }
+        foregroundBitmap?.let {
+            JellyMeshRenderer.draw(canvas, it, driveX, driveY, phase, strength, paint)
+        }
     }
 }

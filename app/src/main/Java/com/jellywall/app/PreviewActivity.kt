@@ -12,16 +12,17 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import kotlin.math.atan2
+import kotlin.math.sqrt
 
 class PreviewActivity : AppCompatActivity(), SensorEventListener {
     private lateinit var sensorManager: SensorManager
     private var motionSensor: Sensor? = null
+    private var usingRotationVector = false
     private lateinit var jellyPreview: JellyPreviewView
     private val physics = JellyMotionPhysics()
     private var strength = 0.55f
     private var lastSensorTimestamp = 0L
-    private var usingLinearAcceleration = false
-    private val gravity = FloatArray(3)
     private var phase = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,13 +39,16 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
             finish()
             return
         }
-        // Same saved project intensity as the live wallpaper renderer.
         strength = (JellyStore.getIntensity(this, id) / 100f).coerceIn(0f, 1f)
-        jellyPreview.setBitmaps(JellyStore.createCleanBackground(photo, mask), JellyStore.createJellyLayer(photo, mask))
+        jellyPreview.setBitmaps(
+            JellyStore.createCleanBackground(photo, mask),
+            JellyStore.createJellyLayer(photo, mask)
+        )
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
-        motionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+        motionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
             ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        usingLinearAcceleration = motionSensor?.type == Sensor.TYPE_LINEAR_ACCELERATION
+        usingRotationVector = motionSensor?.type == Sensor.TYPE_ROTATION_VECTOR
+
         findViewById<Button>(R.id.btnApplyWallpaper).setOnClickListener {
             startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).apply {
                 putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
@@ -69,24 +73,33 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent) {
         if (motionSensor == null) return
-        val ax: Float
-        val ay: Float
-        if (usingLinearAcceleration) {
-            ax = event.values[0]
-            ay = event.values[1]
-        } else {
-            val alpha = 0.86f
-            for (i in 0..2) gravity[i] = alpha * gravity[i] + (1f - alpha) * event.values[i]
-            ax = event.values[0] - gravity[0]
-            ay = event.values[1] - gravity[1]
-        }
+        val tilt = readTilt(event)
         val dt = if (lastSensorTimestamp == 0L) 0.016f
             else ((event.timestamp - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0.004f, 0.04f)
         lastSensorTimestamp = event.timestamp
-        // Keep the same physical impulse and screen-axis mapping as the wallpaper service.
-        physics.update(-ax, ay, dt, strength, invertY = true)
-        phase += (kotlin.math.abs(physics.x) + kotlin.math.abs(physics.y)) * 0.35f
+        physics.update(tilt.first, tilt.second, dt, strength)
+        phase += (kotlin.math.abs(physics.x) + kotlin.math.abs(physics.y)) * 0.42f
         jellyPreview.setMotion(physics.x, physics.y, 1f, phase)
+    }
+
+    private fun readTilt(event: SensorEvent): Pair<Float, Float> {
+        val pitch: Float
+        val roll: Float
+        if (usingRotationVector) {
+            val rotation = FloatArray(9)
+            val orientation = FloatArray(3)
+            SensorManager.getRotationMatrixFromVector(rotation, event.values)
+            SensorManager.getOrientation(rotation, orientation)
+            pitch = orientation[1]
+            roll = orientation[2]
+        } else {
+            val ax = event.values[0]
+            val ay = event.values[1]
+            val az = event.values[2]
+            roll = atan2(-ax, sqrt(ay * ay + az * az))
+            pitch = atan2(ay, sqrt(ax * ax + az * az))
+        }
+        return Pair((roll / 0.62f).coerceIn(-1f, 1f), (pitch / 0.62f).coerceIn(-1f, 1f))
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
