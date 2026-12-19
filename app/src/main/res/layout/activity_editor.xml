@@ -75,7 +75,7 @@
             android:layout_weight="1"
             android:layout_marginStart="4dp"
             android:backgroundTint="@color/jelly_primary"
-            android:text="Otomatis"
+            android:text="Deteksi Orang"
             android:textColor="@color/jelly_text" />
     </LinearLayout>
 
