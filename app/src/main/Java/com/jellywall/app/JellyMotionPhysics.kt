@@ -17,12 +17,16 @@ class JellyMotionPhysics {
         private set
     private var vx = 0f
     private var vy = 0f
+    private var targetX = 0f
+    private var targetY = 0f
 
     fun reset() {
         x = 0f
         y = 0f
         vx = 0f
         vy = 0f
+        targetX = 0f
+        targetY = 0f
     }
 
     fun update(
@@ -38,7 +42,8 @@ class JellyMotionPhysics {
         val inputY = if (abs(tiltY) < 0.025f) 0f else tiltY.coerceIn(-1f, 1f)
         val targetX = inputX * 0.34f * power
         val rawY = if (invertY) -inputY else inputY
-        val targetY = rawY * 0.34f * power
+        targetY = rawY * 0.34f * power
+        this.targetX = targetX
 
         // A slightly underdamped spring gives the foreground its soft,
         // delayed follow-through without producing continuous idle wobble.
@@ -64,5 +69,5 @@ class JellyMotionPhysics {
 
     fun isActive(): Boolean =
         abs(vx) > 0.006f || abs(vy) > 0.006f ||
-            abs(x) > 0.0008f || abs(y) > 0.0008f
+            abs(x - targetX) > 0.0008f || abs(y - targetY) > 0.0008f
 }
