@@ -28,12 +28,7 @@ class JellyWallpaperService : WallpaperService() {
         private var jellyBitmap: Bitmap? = null
         private val drawMatrix = Matrix()
         private val jellyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private var targetX = 0f
-        private var targetY = 0f
-        private var currentX = 0f
-        private var currentY = 0f
-        private var velocityX = 0f
-        private var velocityY = 0f
+        private val physics = JellyMotionPhysics()
         private var phase = 0f
         private var damping = 0.8f
         private var strength = 0.55f
@@ -41,6 +36,7 @@ class JellyWallpaperService : WallpaperService() {
         private var usingLinearAcceleration = false
         private val gravity = FloatArray(3)
         private var lastSensorTimestamp = 0L
+        private var lastFrameNanos = 0L
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
@@ -69,6 +65,8 @@ class JellyWallpaperService : WallpaperService() {
             } else {
                 sensorManager.unregisterListener(this)
                 handler.removeCallbacks(drawRunnable)
+                physics.reset()
+                lastSensorTimestamp = 0L
             }
         }
         override fun onSurfaceDestroyed(holder: SurfaceHolder) {
@@ -76,6 +74,7 @@ class JellyWallpaperService : WallpaperService() {
             visible = false
             sensorManager.unregisterListener(this)
             handler.removeCallbacks(drawRunnable)
+            physics.reset()
             lastSensorTimestamp = 0L
         }
         override fun onSensorChanged(event: SensorEvent) {
@@ -95,19 +94,11 @@ class JellyWallpaperService : WallpaperService() {
             }
             val now = event.timestamp
             val dt = if (lastSensorTimestamp == 0L) 0.016f
-                else ((now - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+                else ((now - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0.004f, 0.04f)
             lastSensorTimestamp = now
-            val gain = impulseScale * (dt / 0.016f)
-            val inputX = (-ax).coerceIn(-18f, 18f)
-            val inputY = (-ay).coerceIn(-18f, 18f) // Android sensor Y is opposite to Canvas Y
-            // Dead-zone sensor noise so a stationary phone stays perfectly still.
-            val cleanX = if (kotlin.math.abs(inputX) < 0.16f) 0f else inputX
-            val cleanY = if (kotlin.math.abs(inputY) < 0.16f) 0f else inputY
-            velocityX += cleanX * gain
-            velocityY += cleanY * gain
-            if (kotlin.math.abs(velocityX) > 0.0008f || kotlin.math.abs(velocityY) > 0.0008f) {
-                if (!handler.hasCallbacks(drawRunnable)) handler.post(drawRunnable)
-            }
+            // The spring receives physical acceleration impulses, not a permanent position offset.
+            physics.update(-ax, -ay, dt, strength, invertY = true)
+            if (physics.isActive() && !handler.hasCallbacks(drawRunnable)) handler.post(drawRunnable)
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
@@ -125,24 +116,17 @@ class JellyWallpaperService : WallpaperService() {
             try {
                 canvas = surfaceHolder.lockCanvas()
                 if (canvas != null) {
-                    currentX = (currentX + velocityX).coerceIn(-1f, 1f)
-                    currentY = (currentY + velocityY).coerceIn(-1f, 1f)
-                    velocityX *= 0.90f
-                    velocityY *= 0.90f
                     baseBitmap?.let { drawCenterCrop(canvas, it) }
                     jellyBitmap?.let {
-                        phase = kotlin.math.atan2(currentY, currentX)
-                        JellyMeshRenderer.draw(canvas, it, currentX, currentY, phase, strength, jellyPaint)
+                        phase += (kotlin.math.abs(physics.x) + kotlin.math.abs(physics.y)) * 0.35f
+                        JellyMeshRenderer.draw(canvas, it, physics.x, physics.y, phase, 1f, jellyPaint)
                     }
                 }
             } finally {
                 if (canvas != null) surfaceHolder.unlockCanvasAndPost(canvas)
             }
-            val active = abs(velocityX) > 0.0008f || abs(velocityY) > 0.0008f ||
-                abs(currentX) > 0.0015f || abs(currentY) > 0.0015f
-            if (!active) {
-                velocityX = 0f; velocityY = 0f; currentX = 0f; currentY = 0f
-            }
+            val active = physics.isActive()
+            if (!active) physics.reset()
             handler.removeCallbacks(drawRunnable)
             if (visible && active) handler.postDelayed(drawRunnable, 16L)
         }
