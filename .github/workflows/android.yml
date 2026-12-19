@@ -2,10 +2,14 @@ name: Build Jellywall APK
 
 on:
   push:
-    branches: [ "**" ]
+    branches: [ "main" ]
   pull_request:
-    branches: [ "**" ]
+    branches: [ "main" ]
   workflow_dispatch:
+
+concurrency:
+  group: jellywall-android-build
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -33,3 +37,4 @@ jobs:
         with:
           name: jellywall-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
