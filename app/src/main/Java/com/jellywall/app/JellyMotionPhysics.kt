@@ -1,53 +1,65 @@
 package com.jellywall.app
 
+import kotlin.math.abs
 import kotlin.math.exp
 
 /**
- * Impulse-driven damped spring. Sensor acceleration creates an impulse;
- * spring force returns the deformation to zero when the device is still.
+ * Spring-following orientation model.
+ * Unlike an acceleration impulse, a steady device tilt remains a stable target,
+ * so slow tilting is visible and the foreground settles naturally.
  */
 class JellyMotionPhysics {
     var x = 0f
         private set
     var y = 0f
         private set
-    private var vx = 0f
-    private var vy = 0f
+
+    private var velocityX = 0f
+    private var velocityY = 0f
+    private var targetX = 0f
+    private var targetY = 0f
 
     fun reset() {
-        x = 0f; y = 0f; vx = 0f; vy = 0f
+        x = 0f
+        y = 0f
+        velocityX = 0f
+        velocityY = 0f
+        targetX = 0f
+        targetY = 0f
     }
 
-    fun update(ax: Float, ay: Float, dtSeconds: Float, intensity: Float, invertY: Boolean = true) {
-        val dt = dtSeconds.coerceIn(0.004f, 0.04f)
+    fun updateTarget(inputX: Float, inputY: Float, dtSeconds: Float, intensity: Float) {
         val power = intensity.coerceIn(0f, 1f)
-        // Android reports acceleration in device axes. Canvas Y grows downward.
-        val targetY = if (invertY) -ay else ay
-        val deadX = if (kotlin.math.abs(ax) < 0.22f) 0f else ax
-        val deadY = if (kotlin.math.abs(targetY) < 0.22f) 0f else targetY
+        // The tracker normalizes tilt to [-1, 1]. Keep a generous travel range
+        // while leaving enough margin for the elastic mesh near the image edge.
+        targetX = inputX.coerceIn(-1f, 1f) * power * 0.78f
+        targetY = inputY.coerceIn(-1f, 1f) * power * 0.78f
 
-        // A short acceleration impulse drives the body. It is not accumulated
-        // as a permanent position offset.
-        val drive = 7.0f * power
-        vx += deadX * drive * dt
-        vy += deadY * drive * dt
-
-        // Damped spring: stronger intensity increases travel, not idle motion.
-        val stiffness = 48f
-        val damping = 9.5f
-        vx += -x * stiffness * dt
-        vy += -y * stiffness * dt
+        val dt = dtSeconds.coerceIn(0.008f, 0.05f)
+        val stiffness = 38f
+        val damping = 10.5f
+        velocityX += (targetX - x) * stiffness * dt
+        velocityY += (targetY - y) * stiffness * dt
         val decay = exp(-damping * dt)
-        vx *= decay
-        vy *= decay
-        x = (x + vx * dt).coerceIn(-0.42f, 0.42f)
-        y = (y + vy * dt).coerceIn(-0.42f, 0.42f)
+        velocityX *= decay
+        velocityY *= decay
+        x = (x + velocityX * dt).coerceIn(-1f, 1f)
+        y = (y + velocityY * dt).coerceIn(-1f, 1f)
 
-        if (kotlin.math.abs(x) < 0.0007f && kotlin.math.abs(y) < 0.0007f &&
-            kotlin.math.abs(vx) < 0.008f && kotlin.math.abs(vy) < 0.008f) reset()
+        settleIfQuiet()
+    }
+
+    private fun settleIfQuiet() {
+        if (abs(targetX - x) < 0.0015f && abs(targetY - y) < 0.0015f &&
+            abs(velocityX) < 0.008f && abs(velocityY) < 0.008f) {
+            x = targetX
+            y = targetY
+            velocityX = 0f
+            velocityY = 0f
+        }
     }
 
     fun isActive(): Boolean =
-        kotlin.math.abs(x) > 0.0007f || kotlin.math.abs(y) > 0.0007f ||
-        kotlin.math.abs(vx) > 0.008f || kotlin.math.abs(vy) > 0.008f
+        abs(targetX - x) > 0.0015f || abs(targetY - y) > 0.0015f ||
+            abs(velocityX) > 0.008f || abs(velocityY) > 0.008f
 }
