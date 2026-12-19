@@ -1,10 +1,14 @@
 package com.jellywall.app
 
+import kotlin.math.abs
 import kotlin.math.exp
 
 /**
- * Impulse-driven damped spring. Sensor acceleration creates an impulse;
- * spring force returns the deformation to zero when the device is still.
+ * Orientation-driven damped spring.
+ *
+ * The sensor supplies a normalized device tilt (-1..1), not raw linear
+ * acceleration. This makes the wallpaper respond while the phone is held
+ * at an angle, then elastically catch up instead of only reacting to shakes.
  */
 class JellyMotionPhysics {
     var x = 0f
@@ -15,39 +19,50 @@ class JellyMotionPhysics {
     private var vy = 0f
 
     fun reset() {
-        x = 0f; y = 0f; vx = 0f; vy = 0f
+        x = 0f
+        y = 0f
+        vx = 0f
+        vy = 0f
     }
 
-    fun update(ax: Float, ay: Float, dtSeconds: Float, intensity: Float, invertY: Boolean = true) {
+    fun update(
+        tiltX: Float,
+        tiltY: Float,
+        dtSeconds: Float,
+        intensity: Float,
+        invertY: Boolean = false
+    ) {
         val dt = dtSeconds.coerceIn(0.004f, 0.04f)
         val power = intensity.coerceIn(0f, 1f)
-        // Android reports acceleration in device axes. Canvas Y grows downward.
-        val targetY = if (invertY) -ay else ay
-        val deadX = if (kotlin.math.abs(ax) < 0.22f) 0f else ax
-        val deadY = if (kotlin.math.abs(targetY) < 0.22f) 0f else targetY
+        val inputX = if (abs(tiltX) < 0.025f) 0f else tiltX.coerceIn(-1f, 1f)
+        val inputY = if (abs(tiltY) < 0.025f) 0f else tiltY.coerceIn(-1f, 1f)
+        val targetX = inputX * 0.34f * power
+        val rawY = if (invertY) -inputY else inputY
+        val targetY = rawY * 0.34f * power
 
-        // A short acceleration impulse drives the body. It is not accumulated
-        // as a permanent position offset.
-        val drive = 7.0f * power
-        vx += deadX * drive * dt
-        vy += deadY * drive * dt
-
-        // Damped spring: stronger intensity increases travel, not idle motion.
-        val stiffness = 48f
-        val damping = 9.5f
-        vx += -x * stiffness * dt
-        vy += -y * stiffness * dt
+        // A slightly underdamped spring gives the foreground its soft,
+        // delayed follow-through without producing continuous idle wobble.
+        val stiffness = 68f
+        val damping = 10.5f
+        vx += (targetX - x) * stiffness * dt
+        vy += (targetY - y) * stiffness * dt
         val decay = exp(-damping * dt)
         vx *= decay
         vy *= decay
+
         x = (x + vx * dt).coerceIn(-0.42f, 0.42f)
         y = (y + vy * dt).coerceIn(-0.42f, 0.42f)
 
-        if (kotlin.math.abs(x) < 0.0007f && kotlin.math.abs(y) < 0.0007f &&
-            kotlin.math.abs(vx) < 0.008f && kotlin.math.abs(vy) < 0.008f) reset()
+        if (abs(x - targetX) < 0.0008f && abs(y - targetY) < 0.0008f &&
+            abs(vx) < 0.006f && abs(vy) < 0.006f) {
+            x = targetX
+            y = targetY
+            vx = 0f
+            vy = 0f
+        }
     }
 
     fun isActive(): Boolean =
-        kotlin.math.abs(x) > 0.0007f || kotlin.math.abs(y) > 0.0007f ||
-        kotlin.math.abs(vx) > 0.008f || kotlin.math.abs(vy) > 0.008f
+        abs(vx) > 0.006f || abs(vy) > 0.006f ||
+            abs(x) > 0.0008f || abs(y) > 0.0008f
 }
