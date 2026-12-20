@@ -148,7 +148,7 @@ class JellyWallpaperService : WallpaperService() {
                         val dt = if (lastFrameNs == 0L) 0.016f
                             else ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.008f, 0.04f)
                         lastFrameNs = now
-                        val alpha = alphaMask ?: JellyMeshRenderer.alphaForForGrid(foreground)
+                        val alpha = alphaMask ?: JellyMeshRenderer.alphaFor(foreground)
                             .also { alphaMask = it }
                         grid.step(alpha, foreground.width, foreground.height,
                             physics.x, physics.y, dt, viscosity)
