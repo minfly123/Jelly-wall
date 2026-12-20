@@ -44,10 +44,19 @@ class PreviewActivity : AppCompatActivity(), SensorEventListener {
         }
 
         strength = (JellyStore.getIntensity(this, id) / 100f).coerceIn(0f, 1f)
+        jellyPreview.setViscosity(JellyStore.getViscosity(this, id) / 100f)
         jellyPreview.setBitmaps(
             JellyStore.createCleanBackground(photo, mask),
             JellyStore.createJellyLayer(photo, mask)
         )
+
+        jellyPreview.setOnTouchListener { _, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                jellyPreview.addRipple(event.x / jellyPreview.width.coerceAtLeast(1),
+                    event.y / jellyPreview.height.coerceAtLeast(1))
+            }
+            true
+        }
 
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         motionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
