@@ -9,10 +9,10 @@ import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.sin
 
-/** Elastic foreground mesh with an optional full-image fit mode for preview. */
+/** Draws the foreground through a stateful spring grid. */
 object JellyMeshRenderer {
-    private const val COLS = 48
-    private const val ROWS = 72
+    private const val COLS = 32
+    private const val ROWS = 48
     private val alphaCache = WeakHashMap<Bitmap, FloatArray>()
 
     @Synchronized
@@ -32,7 +32,8 @@ object JellyMeshRenderer {
         phase: Float,
         strength: Float,
         paint: Paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
-        fitCenter: Boolean = false
+        fitCenter: Boolean = false,
+        grid: JellyGridPhysics? = null
     ) {
         if (canvas.width <= 0 || canvas.height <= 0 || bitmap.isRecycled) return
         val w = canvas.width.toFloat()
@@ -47,39 +48,38 @@ object JellyMeshRenderer {
 
         val mx = driveX.coerceIn(-1f, 1f) * strength.coerceIn(0f, 1f)
         val my = driveY.coerceIn(-1f, 1f) * strength.coerceIn(0f, 1f)
-        val motion = (abs(mx) + abs(my)).coerceIn(0f, 2f)
         val alpha = alphaFor(bitmap)
         val stride = COLS + 1
         val vertices = FloatArray((COLS + 1) * (ROWS + 1) * 2)
+        val shimmer = sin(phase) * 0.0008f
 
         for (gy in 0..ROWS) {
             val ny = gy.toFloat() / ROWS
             val sourceY = ny * (bitmap.height - 1)
-            val iy = sourceY.toInt().coerceIn(0, bitmap.height - 1)
             for (gx in 0..COLS) {
                 val nx = gx.toFloat() / COLS
                 val sourceX = nx * (bitmap.width - 1)
                 val ix = sourceX.toInt().coerceIn(0, bitmap.width - 1)
+                val iy = sourceY.toInt().coerceIn(0, bitmap.height - 1)
                 val mask = alpha[iy * bitmap.width + ix]
                 val cx = nx - 0.5f
                 val cy = ny - 0.5f
+                val vertex = gy * stride + gx
 
-                // Whole-object parallax plus position-dependent shear/stretch.
-                val edgeWeight = (sin(ny * Math.PI).toFloat() * 0.42f + 0.58f)
-                val shear = mx * cy - my * cx
-                val stretchX = mx * cx
-                val stretchY = my * cy
-                val wave = sin((nx * 2.25f + ny * 1.75f) * Math.PI.toFloat() + phase)
-                val elastic = wave * motion * 0.012f * edgeWeight
+                // Whole-layer parallax is deliberately subtle; the grid supplies
+                // the local, inertial deformation of every movable foreground point.
+                val baseX = mx * 0.026f + mx * cy * 0.009f
+                val baseY = my * 0.026f - my * cx * 0.009f
+                val localX = grid?.offsetX(vertex) ?: 0f
+                val localY = grid?.offsetY(vertex) ?: 0f
+                val edge = (abs(cx) + abs(cy)).coerceIn(0f, 1f)
+                val wave = shimmer * edge * mask
 
-                val deformX = (mx * 0.040f + shear * 0.030f +
-                    stretchX * 0.020f + elastic * mx) * mask
-                val deformY = (my * 0.040f - shear * 0.030f +
-                    stretchY * 0.020f + elastic * my) * mask
-
-                val index = (gy * stride + gx) * 2
-                vertices[index] = left + sourceX * scale + deformX * drawW
-                vertices[index + 1] = top + sourceY * scale + deformY * drawH
+                val index = vertex * 2
+                vertices[index] = left + sourceX * scale +
+                    (baseX * mask + localX + wave) * drawW
+                vertices[index + 1] = top + sourceY * scale +
+                    (baseY * mask + localY + wave) * drawH
             }
         }
         canvas.drawBitmapMesh(bitmap, COLS, ROWS, vertices, 0, null, 0, paint)
@@ -97,10 +97,14 @@ class JellyPreviewView(
     private var driveY = 0f
     private var phase = 0f
     private var strength = 0.55f
+    private var grid: JellyGridPhysics? = null
+    private var viscosity = 0.6f
+    private var lastFrameNs = 0L
 
     fun setBitmaps(background: Bitmap, foreground: Bitmap) {
         backgroundBitmap = background
         foregroundBitmap = foreground
+        grid = JellyGridPhysics()
         invalidate()
     }
 
@@ -109,6 +113,16 @@ class JellyPreviewView(
         driveY = y
         strength = amount.coerceIn(0f, 1f)
         phase = phaseValue
+        invalidate()
+    }
+
+    fun setViscosity(value: Float) {
+        viscosity = value.coerceIn(0f, 1f)
+    }
+
+    fun addRipple(x: Float, y: Float) {
+        grid?.addRipple(x, y)
+        lastFrameNs = 0L
         invalidate()
     }
 
@@ -125,10 +139,32 @@ class JellyPreviewView(
             )
             canvas.drawBitmap(it, null, rect, paint)
         }
-        foregroundBitmap?.let {
-            JellyMeshRenderer.draw(
-                canvas, it, driveX, driveY, phase, strength, paint, fitCenter = true
-            )
+        val foreground = foregroundBitmap
+        if (foreground != null) {
+            val state = grid
+            if (state != null) {
+                val now = System.nanoTime()
+                val dt = if (lastFrameNs == 0L) 0.016f
+                    else ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.008f, 0.04f)
+                lastFrameNs = now
+                state.step(
+                    JellyMeshRenderer.alphaForForGrid(foreground),
+                    foreground.width, foreground.height,
+                    driveX, driveY, dt, viscosity
+                )
+                JellyMeshRenderer.draw(
+                    canvas, foreground, driveX, driveY, phase, strength,
+                    paint, fitCenter = true, grid = state
+                )
+                if (state.isActive()) postInvalidateOnAnimation()
+            }
         }
     }
+}
+
+/** Shared alpha-mask access for the preview's grid integration. */
+internal fun JellyMeshRenderer.alphaForForGrid(bitmap: Bitmap): FloatArray {
+    val pixels = IntArray(bitmap.width * bitmap.height)
+    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+    return FloatArray(pixels.size) { (pixels[it] ushr 24) / 255f }
 }
