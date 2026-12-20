@@ -16,7 +16,7 @@ object JellyMeshRenderer {
     private val alphaCache = WeakHashMap<Bitmap, FloatArray>()
 
     @Synchronized
-    private fun alphaFor(bitmap: Bitmap): FloatArray =
+    internal fun alphaFor(bitmap: Bitmap): FloatArray =
         alphaCache[bitmap] ?: run {
             val pixels = IntArray(bitmap.width * bitmap.height)
             bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
@@ -98,6 +98,7 @@ class JellyPreviewView(
     private var phase = 0f
     private var strength = 0.55f
     private var grid: JellyGridPhysics? = null
+    private var alphaMask: FloatArray? = null
     private var viscosity = 0.6f
     private var lastFrameNs = 0L
 
@@ -105,6 +106,7 @@ class JellyPreviewView(
         backgroundBitmap = background
         foregroundBitmap = foreground
         grid = JellyGridPhysics()
+        alphaMask = JellyMeshRenderer.alphaFor(foreground)
         invalidate()
     }
 
@@ -148,7 +150,7 @@ class JellyPreviewView(
                     else ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.008f, 0.04f)
                 lastFrameNs = now
                 state.step(
-                    JellyMeshRenderer.alphaForForGrid(foreground),
+                    alphaMask ?: JellyMeshRenderer.alphaFor(foreground).also { alphaMask = it },
                     foreground.width, foreground.height,
                     driveX, driveY, dt, viscosity
                 )
@@ -160,11 +162,3 @@ class JellyPreviewView(
             }
         }
     }
-}
-
-/** Shared alpha-mask access for the preview's grid integration. */
-internal fun JellyMeshRenderer.alphaForForGrid(bitmap: Bitmap): FloatArray {
-    val pixels = IntArray(bitmap.width * bitmap.height)
-    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-    return FloatArray(pixels.size) { (pixels[it] ushr 24) / 255f }
-}
