@@ -12,7 +12,9 @@ import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.service.wallpaper.WallpaperService
+import android.view.MotionEvent
 import android.view.SurfaceHolder
+import kotlin.math.max
 
 class JellyWallpaperService : WallpaperService() {
     override fun onCreateEngine(): Engine = JellyEngine()
@@ -29,12 +31,17 @@ class JellyWallpaperService : WallpaperService() {
         private val jellyPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val physics = JellyMotionPhysics()
         private val orientationTracker = JellyOrientationTracker()
+        private val grid = JellyGridPhysics()
         private var phase = 0f
         private var strength = 0.55f
+        private var viscosity = 0.6f
         private var lastSensorTimestamp = 0L
+        private var lastFrameNs = 0L
+        private var alphaMask: FloatArray? = null
 
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
+            setTouchEventsEnabled(true)
             sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
             motionSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
                 ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
@@ -48,8 +55,11 @@ class JellyWallpaperService : WallpaperService() {
             val mask = JellyStore.loadMask(applicationContext, id) ?: return
             baseBitmap = JellyStore.createCleanBackground(photo, mask)
             jellyBitmap = JellyStore.createJellyLayer(photo, mask)
+            alphaMask = null
             strength = (JellyStore.getIntensity(applicationContext, id) / 100f)
                 .coerceIn(0.15f, 1f)
+            viscosity = (JellyStore.getViscosity(applicationContext, id) / 100f)
+                .coerceIn(0f, 1f)
         }
 
         override fun onVisibilityChanged(visible: Boolean) {
@@ -58,7 +68,9 @@ class JellyWallpaperService : WallpaperService() {
                 loadWallpaperData()
                 orientationTracker.reset()
                 physics.reset()
+                grid.reset()
                 lastSensorTimestamp = 0L
+                lastFrameNs = 0L
                 motionSensor?.let {
                     sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
                 }
@@ -67,8 +79,10 @@ class JellyWallpaperService : WallpaperService() {
                 sensorManager.unregisterListener(this)
                 handler.removeCallbacks(drawRunnable)
                 physics.reset()
+                grid.reset()
                 orientationTracker.reset()
                 lastSensorTimestamp = 0L
+                lastFrameNs = 0L
             }
         }
 
@@ -78,8 +92,21 @@ class JellyWallpaperService : WallpaperService() {
             sensorManager.unregisterListener(this)
             handler.removeCallbacks(drawRunnable)
             physics.reset()
+            grid.reset()
             orientationTracker.reset()
             lastSensorTimestamp = 0L
+            lastFrameNs = 0L
+        }
+
+        override fun onTouchEvent(event: MotionEvent) {
+            if (!visible || event.actionMasked != MotionEvent.ACTION_DOWN) return
+            val frame = surfaceHolder.surfaceFrame
+            grid.addRipple(
+                event.x / max(1f, frame.width().toFloat()),
+                event.y / max(1f, frame.height().toFloat()),
+                1f
+            )
+            if (!handler.hasCallbacks(drawRunnable)) handler.post(drawRunnable)
         }
 
         override fun onSensorChanged(event: SensorEvent) {
@@ -90,7 +117,7 @@ class JellyWallpaperService : WallpaperService() {
                 else ((now - lastSensorTimestamp) / 1_000_000_000f).coerceIn(0.008f, 0.05f)
             lastSensorTimestamp = now
             physics.updateTarget(targetX, targetY, dt, strength)
-            if (physics.isActive() && !handler.hasCallbacks(drawRunnable)) {
+            if ((physics.isActive() || grid.isActive()) && !handler.hasCallbacks(drawRunnable)) {
                 handler.post(drawRunnable)
             }
         }
@@ -98,7 +125,7 @@ class JellyWallpaperService : WallpaperService() {
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
         private fun drawCenterCrop(canvas: Canvas, bitmap: Bitmap) {
-            val scale = maxOf(
+            val scale = max(
                 canvas.width.toFloat() / bitmap.width,
                 canvas.height.toFloat() / bitmap.height
             )
@@ -116,9 +143,20 @@ class JellyWallpaperService : WallpaperService() {
                 canvas = surfaceHolder.lockCanvas()
                 if (canvas != null) {
                     baseBitmap?.let { drawCenterCrop(canvas, it) }
-                    jellyBitmap?.let {
+                    jellyBitmap?.let { foreground ->
+                        val now = System.nanoTime()
+                        val dt = if (lastFrameNs == 0L) 0.016f
+                            else ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.008f, 0.04f)
+                        lastFrameNs = now
+                        val alpha = alphaMask ?: JellyMeshRenderer.alphaForForGrid(foreground)
+                            .also { alphaMask = it }
+                        grid.step(alpha, foreground.width, foreground.height,
+                            physics.x, physics.y, dt, viscosity)
                         phase += (kotlin.math.abs(physics.x) + kotlin.math.abs(physics.y)) * 0.025f
-                        JellyMeshRenderer.draw(canvas, it, physics.x, physics.y, phase, 1f, jellyPaint)
+                        JellyMeshRenderer.draw(
+                            canvas, foreground, physics.x, physics.y, phase, 1f,
+                            jellyPaint, grid = grid
+                        )
                     }
                 }
             } finally {
@@ -126,7 +164,9 @@ class JellyWallpaperService : WallpaperService() {
             }
 
             handler.removeCallbacks(drawRunnable)
-            if (visible && physics.isActive()) handler.postDelayed(drawRunnable, 16L)
+            if (visible && (physics.isActive() || grid.isActive())) {
+                handler.postDelayed(drawRunnable, 16L)
+            }
         }
     }
 }
